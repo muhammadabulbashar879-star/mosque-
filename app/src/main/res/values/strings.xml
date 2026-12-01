@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">মসজিদ কেয়ার</string>
+    <string name="brand_full_title">মসজিদ কেয়ার — Masjid Care</string>
+    <string name="brand_subtitle">মসজিদ ও গোরস্থান ব্যবস্থাপনায় স্মার্ট সমাধান</string>
+    <string name="sign_in_google">Google দিয়ে সাইন-ইন করুন</string>
+</resources>

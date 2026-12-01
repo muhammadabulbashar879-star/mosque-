@@ -1,0 +1,433 @@
+{
+  "entities": {
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Global SaaS configuration managed by Super Admin",
+      "type": "object",
+      "properties": {
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string" },
+        "defaultGracePeriodDays": { "type": "integer" },
+        "defaultTrialDays": { "type": "integer" },
+        "brandTitle": { "type": "string" },
+        "supportPhone": { "type": "string" },
+        "supportEmail": { "type": "string" },
+        "referralDescription": { "type": "string" },
+        "termsText": { "type": "string" },
+        "privacyPolicyText": { "type": "string" },
+        "paymentTermsText": { "type": "string" },
+        "faqsText": { "type": "string" },
+        "aboutUsText": { "type": "string" },
+        "bkashNumber": { "type": "string" },
+        "bkashAccountType": { "type": "string" },
+        "nagadNumber": { "type": "string" },
+        "bankName": { "type": "string" },
+        "bankBranch": { "type": "string" },
+        "bankAccountTitle": { "type": "string" },
+        "bankAccountNumber": { "type": "string" },
+        "bankRoutingNumber": { "type": "string" },
+        "paymentInstructions": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["maintenanceMode", "maintenanceMessage", "defaultGracePeriodDays", "defaultTrialDays", "brandTitle", "supportPhone", "updatedAt"]
+    },
+    "SubscriptionPackage": {
+      "title": "SubscriptionPackage",
+      "description": "Configurable SaaS subscription package",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "billingCycle": { "type": "string", "enum": ["MONTHLY", "ANNUAL", "TRIAL"] },
+        "priceBdt": { "type": "integer" },
+        "durationDays": { "type": "integer" },
+        "maxMembers": { "type": "integer" },
+        "description": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "billingCycle", "priceBdt", "durationDays", "maxMembers", "description", "active", "createdAt", "updatedAt"]
+    },
+    "GlobalAnnouncement": {
+      "title": "GlobalAnnouncement",
+      "description": "Global platform announcement",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "priority": { "type": "string", "enum": ["INFO", "IMPORTANT", "URGENT"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "priority", "active", "createdAt", "updatedAt"]
+    },
+    "GlobalAd": {
+      "title": "GlobalAd",
+      "description": "Global advertisement banner managed by Super Admin",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "sponsorName": { "type": "string" },
+        "ctaLabel": { "type": "string" },
+        "targetPhoneOrUrl": { "type": "string" },
+        "imageData": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subtitle", "sponsorName", "ctaLabel", "targetPhoneOrUrl", "active", "createdAt", "updatedAt"]
+    },
+    "AdminLog": {
+      "title": "AdminLog",
+      "description": "Immutable Super Admin activity log",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "targetCommitteeId": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "action", "details", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user display preferences",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "phone": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "lastCommitteeId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "RoleAssignment": {
+      "title": "RoleAssignment",
+      "description": "Verified email to tenant role assignment",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["COMMITTEE_ADMIN", "MEMBER"] },
+        "inviteRole": { "type": "string", "enum": ["SECRETARY", "IMAM", "MUAZZIN", "MEMBER", "COLLECTOR"] },
+        "committeeId": { "type": "string" },
+        "committeeName": { "type": "string" },
+        "memberId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "canViewPoorContacts": { "type": "boolean" },
+        "assignedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "committeeId", "committeeName", "fullName", "canViewPoorContacts", "assignedByUid", "createdAt", "updatedAt"]
+    },
+    "Committee": {
+      "title": "Committee",
+      "description": "Multi-tenant mosque or cemetery committee record",
+      "type": "object",
+      "properties": {
+        "committeeCode": { "type": "string" },
+        "name": { "type": "string" },
+        "committeeType": { "type": "string", "enum": ["MOSQUE", "CEMETERY", "BOTH"] },
+        "district": { "type": "string" },
+        "upazila": { "type": "string" },
+        "unionName": { "type": "string" },
+        "fullAddress": { "type": "string" },
+        "chairmanName": { "type": "string" },
+        "secretaryName": { "type": "string" },
+        "mobile": { "type": "string" },
+        "email": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "adminEmail": { "type": "string" },
+        "accountStatus": { "type": "string", "enum": ["TRIAL", "ACTIVE", "INACTIVE", "GRACE", "EXPIRED", "SUSPENDED"] },
+        "packageId": { "type": "string" },
+        "packageName": { "type": "string" },
+        "billingCycle": { "type": "string", "enum": ["TRIAL", "MONTHLY", "ANNUAL"] },
+        "subscriptionFeeBdt": { "type": "integer" },
+        "outstandingSubscriptionBdt": { "type": "integer" },
+        "subscriptionExpiryMs": { "type": "integer" },
+        "gracePeriodDays": { "type": "integer" },
+        "memberCount": { "type": "integer" },
+        "registeredDateStr": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["committeeCode", "name", "committeeType", "district", "upazila", "unionName", "fullAddress", "chairmanName", "secretaryName", "mobile", "email", "ownerUid", "adminEmail", "accountStatus", "packageName", "billingCycle", "subscriptionFeeBdt", "outstandingSubscriptionBdt", "subscriptionExpiryMs", "gracePeriodDays", "memberCount", "registeredDateStr", "createdAt", "updatedAt"]
+    },
+    "SubscriptionPayment": {
+      "title": "SubscriptionPayment",
+      "description": "SaaS subscription payment recorded by Super Admin",
+      "type": "object",
+      "properties": {
+        "committeeId": { "type": "string" },
+        "committeeName": { "type": "string" },
+        "packageId": { "type": "string" },
+        "packageName": { "type": "string" },
+        "billingCycle": { "type": "string", "enum": ["MONTHLY", "ANNUAL", "CUSTOM"] },
+        "amountBdt": { "type": "integer" },
+        "paymentReference": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "paymentDateStr": { "type": "string" },
+        "expiryDateStr": { "type": "string" },
+        "notes": { "type": "string" },
+        "recordedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["committeeId", "committeeName", "packageId", "packageName", "billingCycle", "amountBdt", "paymentReference", "paymentMethod", "paymentDateStr", "expiryDateStr", "recordedByUid", "createdAt"]
+    },
+    "SubscriptionRequest": {
+      "title": "SubscriptionRequest",
+      "description": "Self-service bKash/Bank/Nagad subscription renewal request submitted by committee users for Super Admin approval",
+      "type": "object",
+      "properties": {
+        "committeeId": { "type": "string" },
+        "committeeCode": { "type": "string" },
+        "committeeName": { "type": "string" },
+        "packageId": { "type": "string" },
+        "packageName": { "type": "string" },
+        "billingCycle": { "type": "string", "enum": ["MONTHLY", "ANNUAL"] },
+        "amountBdt": { "type": "integer" },
+        "paymentMethod": { "type": "string", "enum": ["BKASH", "BANK", "NAGAD"] },
+        "senderAccountOrMobile": { "type": "string" },
+        "transactionRef": { "type": "string" },
+        "recipientAccountSummary": { "type": "string" },
+        "notes": { "type": "string" },
+        "submittedByUid": { "type": "string" },
+        "submittedByEmail": { "type": "string" },
+        "submittedByName": { "type": "string" },
+        "approvalStatus": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "rejectionReason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["committeeId", "committeeCode", "committeeName", "packageId", "packageName", "billingCycle", "amountBdt", "paymentMethod", "senderAccountOrMobile", "transactionRef", "recipientAccountSummary", "submittedByUid", "submittedByEmail", "submittedByName", "approvalStatus", "createdAt", "updatedAt"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Committee member public directory profile",
+      "type": "object",
+      "properties": {
+        "committeeId": { "type": "string" },
+        "memberCode": { "type": "string" },
+        "fullName": { "type": "string" },
+        "fatherName": { "type": "string" },
+        "category": { "type": "string", "enum": ["GENERAL", "POOR", "EXTREMELY_POOR", "DONOR", "LIFETIME"] },
+        "monthlyContribution": { "type": "integer" },
+        "joiningDateStr": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE"] },
+        "approvedForSupport": { "type": "boolean" },
+        "photoData": { "type": "string" },
+        "linkedEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["committeeId", "memberCode", "fullName", "category", "monthlyContribution", "joiningDateStr", "status", "approvedForSupport", "createdAt", "updatedAt"]
+    },
+    "CommitteeOfficial": {
+      "title": "CommitteeOfficial",
+      "description": "Committee board office-bearer or member position entry with name and designation",
+      "type": "object",
+      "properties": {
+        "committeeId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "designation": { "type": "string" },
+        "mobile": { "type": "string" },
+        "linkedMemberId": { "type": "string" },
+        "displayOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["committeeId", "fullName", "designation", "mobile", "displayOrder", "createdAt", "updatedAt"]
+    },
+    "MemberContact": {
+      "title": "MemberContact",
+      "description": "Protected member contact PII isolated by role and category",
+      "type": "object",
+      "properties": {
+        "committeeId": { "type": "string" },
+        "memberId": { "type": "string" },
+        "category": { "type": "string", "enum": ["GENERAL", "POOR", "EXTREMELY_POOR", "DONOR", "LIFETIME"] },
+        "mobile": { "type": "string" },
+        "whatsapp": { "type": "string" },
+        "email": { "type": "string" },
+        "address": { "type": "string" },
+        "notes": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["committeeId", "memberId", "category", "mobile", "whatsapp", "email", "address", "updatedAt"]
+    },
+    "CommitteeTransaction": {
+      "title": "CommitteeTransaction",
+      "description": "Committee income, expense, and donation entry",
+      "type": "object",
+      "properties": {
+        "committeeId": { "type": "string" },
+        "type": { "type": "string", "enum": ["INCOME", "EXPENSE", "DONATION"] },
+        "category": { "type": "string" },
+        "title": { "type": "string" },
+        "amountBdt": { "type": "integer" },
+        "paymentChannel": { "type": "string", "enum": ["CASH", "BANK", "BKASH", "NAGAD"] },
+        "transactionDateStr": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "donorOrPayeeName": { "type": "string" },
+        "receiptNumber": { "type": "string" },
+        "recordedByName": { "type": "string" },
+        "recordedByUid": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["committeeId", "type", "category", "title", "amountBdt", "paymentChannel", "transactionDateStr", "monthKey", "donorOrPayeeName", "receiptNumber", "recordedByName", "recordedByUid", "createdAt", "updatedAt"]
+    },
+    "MonthlyContribution": {
+      "title": "MonthlyContribution",
+      "description": "Month-wise member contribution tracking and receipt",
+      "type": "object",
+      "properties": {
+        "committeeId": { "type": "string" },
+        "memberId": { "type": "string" },
+        "memberCode": { "type": "string" },
+        "memberName": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "monthLabel": { "type": "string" },
+        "dueAmountBdt": { "type": "integer" },
+        "paidAmountBdt": { "type": "integer" },
+        "status": { "type": "string", "enum": ["PAID", "PARTIAL", "UNPAID"] },
+        "receiptNumber": { "type": "string" },
+        "paymentDateStr": { "type": "string" },
+        "paymentMethod": { "type": "string", "enum": ["CASH", "BKASH", "NAGAD", "BANK", "NONE"] },
+        "collectorName": { "type": "string" },
+        "collectorUid": { "type": "string" },
+        "memberEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["committeeId", "memberId", "memberCode", "memberName", "monthKey", "monthLabel", "dueAmountBdt", "paidAmountBdt", "status", "receiptNumber", "paymentDateStr", "paymentMethod", "collectorName", "collectorUid", "createdAt", "updatedAt"]
+    },
+    "CommitteeNotice": {
+      "title": "CommitteeNotice",
+      "description": "Committee-specific public notices and announcements",
+      "type": "object",
+      "properties": {
+        "committeeId": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "noticeType": { "type": "string", "enum": ["GENERAL", "URGENT", "JANAZA", "MEETING"] },
+        "publishDateStr": { "type": "string" },
+        "pinned": { "type": "boolean" },
+        "authorName": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["committeeId", "title", "body", "noticeType", "publishDateStr", "pinned", "authorName", "authorUid", "createdAt", "updatedAt"]
+    },
+    "ContributionCollectionSubmission": {
+      "title": "ContributionCollectionSubmission",
+      "description": "Collector fee collection submission awaiting main committee admin approval",
+      "type": "object",
+      "properties": {
+        "committeeId": { "type": "string" },
+        "memberId": { "type": "string" },
+        "memberCode": { "type": "string" },
+        "memberName": { "type": "string" },
+        "memberEmail": { "type": "string" },
+        "encodedMonthAmounts": { "type": "string" },
+        "monthDetailsSummary": { "type": "string" },
+        "monthCount": { "type": "integer" },
+        "totalAmountBdt": { "type": "integer" },
+        "paymentMethod": { "type": "string", "enum": ["CASH", "BKASH", "NAGAD", "BANK", "NONE"] },
+        "collectionDateStr": { "type": "string" },
+        "collectorName": { "type": "string" },
+        "collectorEmail": { "type": "string" },
+        "collectorUid": { "type": "string" },
+        "notes": { "type": "string" },
+        "approvalStatus": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "reviewedByName": { "type": "string" },
+        "reviewedByUid": { "type": "string" },
+        "receiptNumber": { "type": "string" },
+        "rejectionReason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["committeeId", "memberId", "memberCode", "memberName", "encodedMonthAmounts", "monthDetailsSummary", "monthCount", "totalAmountBdt", "paymentMethod", "collectionDateStr", "collectorName", "collectorEmail", "collectorUid", "approvalStatus", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/platform_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Global platform configuration"
+    },
+    "/subscription_packages/{packageId}": {
+      "schema": { "$ref": "#/entities/SubscriptionPackage" },
+      "description": "SaaS subscription packages"
+    },
+    "/global_announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/GlobalAnnouncement" },
+      "description": "Global platform announcements"
+    },
+    "/global_ads/{adId}": {
+      "schema": { "$ref": "#/entities/GlobalAd" },
+      "description": "Global advertisement banners"
+    },
+    "/admin_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminLog" },
+      "description": "Super Admin activity audit logs"
+    },
+    "/user_profiles/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user preferences"
+    },
+    "/role_assignments/{emailKey}": {
+      "schema": { "$ref": "#/entities/RoleAssignment" },
+      "description": "Verified email to tenant role assignments"
+    },
+    "/committees/{committeeId}": {
+      "schema": { "$ref": "#/entities/Committee" },
+      "description": "Independent mosque and cemetery committee tenants"
+    },
+    "/subscription_payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/SubscriptionPayment" },
+      "description": "SaaS subscription payments from committees"
+    },
+    "/subscription_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/SubscriptionRequest" },
+      "description": "Pending and reviewed user self-renewal payment requests"
+    },
+    "/committees/{committeeId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Tenant member directory records"
+    },
+    "/committees/{committeeId}/member_contacts/{memberId}": {
+      "schema": { "$ref": "#/entities/MemberContact" },
+      "description": "Protected tenant member contact PII"
+    },
+    "/committees/{committeeId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/CommitteeTransaction" },
+      "description": "Tenant income, expense, and donation ledger"
+    },
+    "/committees/{committeeId}/contributions/{contributionId}": {
+      "schema": { "$ref": "#/entities/MonthlyContribution" },
+      "description": "Tenant monthly member contributions and receipts"
+    },
+    "/committees/{committeeId}/notices/{noticeId}": {
+      "schema": { "$ref": "#/entities/CommitteeNotice" },
+      "description": "Tenant notices and announcements"
+    },
+    "/committees/{committeeId}/committee_officials/{officialId}": {
+      "schema": { "$ref": "#/entities/CommitteeOfficial" },
+      "description": "Committee board officials and role titles"
+    },
+    "/committees/{committeeId}/collection_submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/ContributionCollectionSubmission" },
+      "description": "Fee collection submissions by collector awaiting main committee approval"
+    }
+  }
+}

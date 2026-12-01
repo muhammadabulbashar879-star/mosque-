@@ -1,0 +1,749 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Helper Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email is string;
+    }
+
+    function userEmailLower() {
+      return request.auth.token.email.lower();
+    }
+
+    function isSuperAdmin() {
+      return isEmailVerified() && userEmailLower() in [
+        'muhammadabulbashar879@gmail.com',
+        'mehedi2580@gmail.com'
+      ];
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailKey(key) {
+      return key is string && key.size() >= 3 && key.size() <= 160 && key.matches('^[^/\\s@]+@[^/\\s@]+\\.[^/\\s@]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function hasRoleAssignmentFor(committeeId) {
+      return isEmailVerified() &&
+             exists(/databases/$(database)/documents/role_assignments/$(userEmailLower())) &&
+             get(/databases/$(database)/documents/role_assignments/$(userEmailLower())).data.committeeId == committeeId;
+    }
+
+    function roleAssignment() {
+      return get(/databases/$(database)/documents/role_assignments/$(userEmailLower())).data;
+    }
+
+    function committeeExists(committeeId) {
+      return exists(/databases/$(database)/documents/committees/$(committeeId));
+    }
+
+    function committeeData(committeeId) {
+      return get(/databases/$(database)/documents/committees/$(committeeId)).data;
+    }
+
+    function isCommitteeAdmin(committeeId) {
+      return isSignedIn() && (
+        isSuperAdmin() ||
+        (committeeExists(committeeId) && (
+          committeeData(committeeId).ownerUid == request.auth.uid ||
+          (isEmailVerified() && committeeData(committeeId).adminEmail == userEmailLower())
+        )) ||
+        (hasRoleAssignmentFor(committeeId) && roleAssignment().role == 'COMMITTEE_ADMIN')
+      );
+    }
+
+    function isCommitteeCollector(committeeId) {
+      return hasRoleAssignmentFor(committeeId) &&
+             ('inviteRole' in roleAssignment()) &&
+             roleAssignment().inviteRole == 'COLLECTOR';
+    }
+
+    function canManageCommitteeOps(committeeId) {
+      return isCommitteeAdmin(committeeId) || isCommitteeCollector(committeeId);
+    }
+
+    function isCommitteeMember(committeeId) {
+      return isSignedIn() && (
+        isCommitteeAdmin(committeeId) ||
+        hasRoleAssignmentFor(committeeId)
+      );
+    }
+
+    function hasAuthorizedPoorContactAccess(committeeId) {
+      return isCommitteeAdmin(committeeId) ||
+             isCommitteeCollector(committeeId) ||
+             (hasRoleAssignmentFor(committeeId) && roleAssignment().canViewPoorContacts == true);
+    }
+
+    function isCommitteeWritable(committeeId) {
+      return isSuperAdmin() || (
+        committeeExists(committeeId) &&
+        committeeData(committeeId).accountStatus in ['ACTIVE', 'TRIAL', 'GRACE']
+      );
+    }
+
+    function isOwnCommitteeMemberDoc(committeeId, memberId) {
+      return isEmailVerified() && (
+        (hasRoleAssignmentFor(committeeId) && ('memberId' in roleAssignment()) && roleAssignment().memberId == memberId) ||
+        (resource != null && ('linkedEmail' in existing()) && existing().linkedEmail == userEmailLower())
+      );
+    }
+
+    function isOwnMemberContactDoc(committeeId, memberId) {
+      return isEmailVerified() && (
+        (resource != null && existing().email == userEmailLower()) ||
+        (hasRoleAssignmentFor(committeeId) && ('memberId' in roleAssignment()) && roleAssignment().memberId == memberId)
+      );
+    }
+
+    // --- Validation Helpers ---
+    function isValidPlatformSettings(data) {
+      return data.maintenanceMode is bool &&
+             data.maintenanceMessage is string && data.maintenanceMessage.size() <= 500 &&
+             data.defaultGracePeriodDays is int && data.defaultGracePeriodDays >= 0 && data.defaultGracePeriodDays <= 90 &&
+             data.defaultTrialDays is int && data.defaultTrialDays >= 0 && data.defaultTrialDays <= 90 &&
+             data.brandTitle is string && data.brandTitle.size() >= 1 && data.brandTitle.size() <= 120 &&
+             data.supportPhone is string && data.supportPhone.size() <= 30 &&
+             (!('supportEmail' in data) || (data.supportEmail is string && data.supportEmail.size() <= 160)) &&
+             (!('referralDescription' in data) || (data.referralDescription is string && data.referralDescription.size() <= 1000)) &&
+             (!('termsText' in data) || (data.termsText is string && data.termsText.size() <= 3000)) &&
+             (!('privacyPolicyText' in data) || (data.privacyPolicyText is string && data.privacyPolicyText.size() <= 3000)) &&
+             (!('paymentTermsText' in data) || (data.paymentTermsText is string && data.paymentTermsText.size() <= 2000)) &&
+             (!('faqsText' in data) || (data.faqsText is string && data.faqsText.size() <= 3000)) &&
+             (!('aboutUsText' in data) || (data.aboutUsText is string && data.aboutUsText.size() <= 2000)) &&
+             (!('bkashNumber' in data) || (data.bkashNumber is string && data.bkashNumber.size() <= 30)) &&
+             (!('bkashAccountType' in data) || (data.bkashAccountType is string && data.bkashAccountType.size() <= 40)) &&
+             (!('nagadNumber' in data) || (data.nagadNumber is string && data.nagadNumber.size() <= 30)) &&
+             (!('bankName' in data) || (data.bankName is string && data.bankName.size() <= 120)) &&
+             (!('bankBranch' in data) || (data.bankBranch is string && data.bankBranch.size() <= 120)) &&
+             (!('bankAccountTitle' in data) || (data.bankAccountTitle is string && data.bankAccountTitle.size() <= 140)) &&
+             (!('bankAccountNumber' in data) || (data.bankAccountNumber is string && data.bankAccountNumber.size() <= 60)) &&
+             (!('bankRoutingNumber' in data) || (data.bankRoutingNumber is string && data.bankRoutingNumber.size() <= 40)) &&
+             (!('paymentInstructions' in data) || (data.paymentInstructions is string && data.paymentInstructions.size() <= 500)) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSubscriptionPackage(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.billingCycle in ['MONTHLY', 'ANNUAL', 'TRIAL'] &&
+             data.priceBdt is int && data.priceBdt >= 0 && data.priceBdt <= 10000000 &&
+             data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 3650 &&
+             data.maxMembers is int && data.maxMembers >= 1 && data.maxMembers <= 1000000 &&
+             data.description is string && data.description.size() <= 500 &&
+             data.active is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidGlobalAnnouncement(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
+             data.priority in ['INFO', 'IMPORTANT', 'URGENT'] &&
+             data.active is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidGlobalAd(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.subtitle is string && data.subtitle.size() <= 300 &&
+             data.sponsorName is string && data.sponsorName.size() >= 1 && data.sponsorName.size() <= 100 &&
+             data.ctaLabel is string && data.ctaLabel.size() <= 40 &&
+             data.targetPhoneOrUrl is string && data.targetPhoneOrUrl.size() <= 300 &&
+             (!('imageData' in data) || (data.imageData is string && data.imageData.size() <= 250000)) &&
+             data.active is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdminLog(data) {
+      return data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+             data.actorEmail is string && data.actorEmail.size() >= 1 && data.actorEmail.size() <= 160 &&
+             data.action is string && data.action.size() >= 1 && data.action.size() <= 120 &&
+             (!('targetCommitteeId' in data) || (data.targetCommitteeId is string && data.targetCommitteeId.size() <= 128)) &&
+             data.details is string && data.details.size() <= 1000 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidUserProfile(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.email is string && data.email.size() <= 160 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 200000)) &&
+             (!('lastCommitteeId' in data) || (data.lastCommitteeId is string && data.lastCommitteeId.size() <= 128)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRoleAssignment(data) {
+      return data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+             data.role in ['COMMITTEE_ADMIN', 'MEMBER'] &&
+             (!('inviteRole' in data) || data.inviteRole in ['SECRETARY', 'IMAM', 'MUAZZIN', 'MEMBER', 'COLLECTOR']) &&
+             data.committeeId is string && isValidId(data.committeeId) &&
+             data.committeeName is string && data.committeeName.size() >= 1 && data.committeeName.size() <= 160 &&
+             (!('memberId' in data) || (data.memberId is string && data.memberId.size() <= 128)) &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+             data.canViewPoorContacts is bool &&
+             data.assignedByUid is string && data.assignedByUid.size() >= 1 && data.assignedByUid.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCommittee(data) {
+      return data.committeeCode is string && data.committeeCode.size() >= 2 && data.committeeCode.size() <= 40 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
+             data.committeeType in ['MOSQUE', 'CEMETERY', 'BOTH'] &&
+             data.district is string && data.district.size() >= 1 && data.district.size() <= 80 &&
+             data.upazila is string && data.upazila.size() <= 80 &&
+             data.unionName is string && data.unionName.size() <= 80 &&
+             data.fullAddress is string && data.fullAddress.size() <= 300 &&
+             data.chairmanName is string && data.chairmanName.size() <= 120 &&
+             data.secretaryName is string && data.secretaryName.size() <= 120 &&
+             (!('chairmanPhotoData' in data) || (data.chairmanPhotoData is string && data.chairmanPhotoData.size() <= 150000)) &&
+             (!('secretaryPhotoData' in data) || (data.secretaryPhotoData is string && data.secretaryPhotoData.size() <= 150000)) &&
+             data.mobile is string && data.mobile.size() <= 30 &&
+             data.email is string && data.email.size() <= 160 &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.adminEmail is string && data.adminEmail.size() <= 160 &&
+             data.accountStatus in ['TRIAL', 'ACTIVE', 'INACTIVE', 'GRACE', 'EXPIRED', 'SUSPENDED'] &&
+             (!('packageId' in data) || (data.packageId is string && data.packageId.size() <= 128)) &&
+             data.packageName is string && data.packageName.size() <= 100 &&
+             data.billingCycle in ['TRIAL', 'MONTHLY', 'ANNUAL'] &&
+             data.subscriptionFeeBdt is int && data.subscriptionFeeBdt >= 0 && data.subscriptionFeeBdt <= 10000000 &&
+             data.outstandingSubscriptionBdt is int && data.outstandingSubscriptionBdt >= 0 && data.outstandingSubscriptionBdt <= 10000000 &&
+             data.subscriptionExpiryMs is int && data.subscriptionExpiryMs >= 0 &&
+             data.gracePeriodDays is int && data.gracePeriodDays >= 0 && data.gracePeriodDays <= 90 &&
+             data.memberCount is int && data.memberCount >= 0 && data.memberCount <= 1000000 &&
+             data.registeredDateStr is string && data.registeredDateStr.size() <= 20 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSubscriptionPayment(data) {
+      return data.committeeId is string && isValidId(data.committeeId) &&
+             data.committeeName is string && data.committeeName.size() >= 1 && data.committeeName.size() <= 160 &&
+             data.packageId is string && data.packageId.size() <= 128 &&
+             data.packageName is string && data.packageName.size() >= 1 && data.packageName.size() <= 100 &&
+             data.billingCycle in ['MONTHLY', 'ANNUAL', 'CUSTOM'] &&
+             data.amountBdt is int && data.amountBdt >= 0 && data.amountBdt <= 10000000 &&
+             data.paymentReference is string && data.paymentReference.size() >= 1 && data.paymentReference.size() <= 100 &&
+             data.paymentMethod is string && data.paymentMethod.size() >= 1 && data.paymentMethod.size() <= 60 &&
+             data.paymentDateStr is string && data.paymentDateStr.size() <= 20 &&
+             data.expiryDateStr is string && data.expiryDateStr.size() <= 20 &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
+             data.recordedByUid is string && data.recordedByUid.size() >= 1 && data.recordedByUid.size() <= 128 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidSubscriptionRequest(data) {
+      return data.committeeId is string && isValidId(data.committeeId) &&
+             data.committeeCode is string && data.committeeCode.size() >= 1 && data.committeeCode.size() <= 40 &&
+             data.committeeName is string && data.committeeName.size() >= 1 && data.committeeName.size() <= 160 &&
+             data.packageId is string && data.packageId.size() <= 128 &&
+             data.packageName is string && data.packageName.size() >= 1 && data.packageName.size() <= 100 &&
+             data.billingCycle in ['MONTHLY', 'ANNUAL'] &&
+             data.amountBdt is int && data.amountBdt >= 1 && data.amountBdt <= 10000000 &&
+             data.paymentMethod in ['BKASH', 'BANK', 'NAGAD'] &&
+             data.senderAccountOrMobile is string && data.senderAccountOrMobile.size() >= 3 && data.senderAccountOrMobile.size() <= 60 &&
+             data.transactionRef is string && data.transactionRef.size() >= 2 && data.transactionRef.size() <= 100 &&
+             data.recipientAccountSummary is string && data.recipientAccountSummary.size() <= 240 &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
+             data.submittedByUid is string && data.submittedByUid.size() >= 1 && data.submittedByUid.size() <= 128 &&
+             data.submittedByEmail is string && data.submittedByEmail.size() <= 160 &&
+             data.submittedByName is string && data.submittedByName.size() >= 1 && data.submittedByName.size() <= 120 &&
+             data.approvalStatus in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 300)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMember(data, committeeId) {
+      return data.committeeId == committeeId &&
+             data.memberCode is string && data.memberCode.size() >= 2 && data.memberCode.size() <= 40 &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+             (!('fatherName' in data) || (data.fatherName is string && data.fatherName.size() <= 120)) &&
+             data.category in ['GENERAL', 'POOR', 'EXTREMELY_POOR', 'DONOR', 'LIFETIME'] &&
+             data.monthlyContribution is int && data.monthlyContribution >= 0 && data.monthlyContribution <= 1000000 &&
+             data.joiningDateStr is string && data.joiningDateStr.size() <= 20 &&
+             data.status in ['ACTIVE', 'INACTIVE'] &&
+             data.approvedForSupport is bool &&
+             (!('photoData' in data) || (data.photoData is string && data.photoData.size() <= 150000)) &&
+             (!('linkedEmail' in data) || (data.linkedEmail is string && data.linkedEmail.size() <= 160)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCommitteeOfficial(data, committeeId) {
+      return data.committeeId == committeeId &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+             data.designation is string && data.designation.size() >= 1 && data.designation.size() <= 100 &&
+             data.mobile is string && data.mobile.size() <= 30 &&
+             (!('linkedMemberId' in data) || (data.linkedMemberId is string && data.linkedMemberId.size() <= 128)) &&
+             data.displayOrder is int && data.displayOrder >= 0 && data.displayOrder <= 10000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMemberContact(data, committeeId, memberId) {
+      return data.committeeId == committeeId &&
+             data.memberId == memberId &&
+             data.category in ['GENERAL', 'POOR', 'EXTREMELY_POOR', 'DONOR', 'LIFETIME'] &&
+             data.mobile is string && data.mobile.size() <= 30 &&
+             data.whatsapp is string && data.whatsapp.size() <= 30 &&
+             data.email is string && data.email.size() <= 160 &&
+             data.address is string && data.address.size() <= 300 &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTransaction(data, committeeId) {
+      return data.committeeId == committeeId &&
+             data.type in ['INCOME', 'EXPENSE', 'DONATION'] &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 80 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.amountBdt is int && data.amountBdt > 0 && data.amountBdt <= 100000000 &&
+             data.paymentChannel in ['CASH', 'BANK', 'BKASH', 'NAGAD'] &&
+             data.transactionDateStr is string && data.transactionDateStr.size() >= 8 && data.transactionDateStr.size() <= 20 &&
+             data.monthKey is string && data.monthKey.size() == 7 &&
+             data.donorOrPayeeName is string && data.donorOrPayeeName.size() <= 120 &&
+             data.receiptNumber is string && data.receiptNumber.size() <= 60 &&
+             data.recordedByName is string && data.recordedByName.size() >= 1 && data.recordedByName.size() <= 120 &&
+             data.recordedByUid is string && data.recordedByUid.size() >= 1 && data.recordedByUid.size() <= 128 &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidContribution(data, committeeId) {
+      return data.committeeId == committeeId &&
+             data.memberId is string && isValidId(data.memberId) &&
+             data.memberCode is string && data.memberCode.size() >= 1 && data.memberCode.size() <= 40 &&
+             data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 120 &&
+             data.monthKey is string && data.monthKey.size() == 7 &&
+             data.monthLabel is string && data.monthLabel.size() >= 1 && data.monthLabel.size() <= 40 &&
+             data.dueAmountBdt is int && data.dueAmountBdt >= 0 && data.dueAmountBdt <= 1000000 &&
+             data.paidAmountBdt is int && data.paidAmountBdt >= 0 && data.paidAmountBdt <= data.dueAmountBdt &&
+             data.status in ['PAID', 'PARTIAL', 'UNPAID'] &&
+             data.receiptNumber is string && data.receiptNumber.size() <= 60 &&
+             data.paymentDateStr is string && data.paymentDateStr.size() <= 20 &&
+             data.paymentMethod in ['CASH', 'BKASH', 'NAGAD', 'BANK', 'NONE'] &&
+             data.collectorName is string && data.collectorName.size() <= 120 &&
+             data.collectorUid is string && data.collectorUid.size() >= 1 && data.collectorUid.size() <= 128 &&
+             (!('memberEmail' in data) || (data.memberEmail is string && data.memberEmail.size() <= 160)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNotice(data, committeeId) {
+      return data.committeeId == committeeId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.body is string && data.body.size() >= 1 && data.body.size() <= 2000 &&
+             data.noticeType in ['GENERAL', 'URGENT', 'JANAZA', 'MEETING'] &&
+             data.publishDateStr is string && data.publishDateStr.size() <= 20 &&
+             data.pinned is bool &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120 &&
+             data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCollectionSubmission(data, committeeId) {
+      return data.committeeId == committeeId &&
+             data.memberId is string && isValidId(data.memberId) &&
+             data.memberCode is string && data.memberCode.size() >= 1 && data.memberCode.size() <= 40 &&
+             data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 120 &&
+             (!('memberEmail' in data) || (data.memberEmail is string && data.memberEmail.size() <= 160)) &&
+             data.encodedMonthAmounts is string && data.encodedMonthAmounts.size() >= 3 && data.encodedMonthAmounts.size() <= 2000 &&
+             data.monthDetailsSummary is string && data.monthDetailsSummary.size() >= 1 && data.monthDetailsSummary.size() <= 2000 &&
+             data.monthCount is int && data.monthCount >= 1 && data.monthCount <= 60 &&
+             data.totalAmountBdt is int && data.totalAmountBdt >= 1 && data.totalAmountBdt <= 50000000 &&
+             data.paymentMethod in ['CASH', 'BKASH', 'NAGAD', 'BANK', 'NONE'] &&
+             data.collectionDateStr is string && data.collectionDateStr.size() >= 8 && data.collectionDateStr.size() <= 20 &&
+             data.collectorName is string && data.collectorName.size() >= 1 && data.collectorName.size() <= 120 &&
+             data.collectorEmail is string && data.collectorEmail.size() <= 160 &&
+             data.collectorUid is string && data.collectorUid.size() >= 1 && data.collectorUid.size() <= 128 &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             data.approvalStatus in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             (!('reviewedByName' in data) || (data.reviewedByName is string && data.reviewedByName.size() <= 120)) &&
+             (!('reviewedByUid' in data) || (data.reviewedByUid is string && data.reviewedByUid.size() <= 128)) &&
+             (!('receiptNumber' in data) || (data.receiptNumber is string && data.receiptNumber.size() <= 80)) &&
+             (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 300)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Collection Rules ---
+    match /platform_settings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId);
+      allow list: if isSignedIn();
+      allow create: if isSuperAdmin() && isValidId(settingId) && isValidPlatformSettings(incoming()) &&
+                       incoming().keys().hasAll(['maintenanceMode', 'maintenanceMessage', 'defaultGracePeriodDays', 'defaultTrialDays', 'brandTitle', 'supportPhone', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['maintenanceMode', 'maintenanceMessage', 'defaultGracePeriodDays', 'defaultTrialDays', 'brandTitle', 'supportPhone', 'supportEmail', 'referralDescription', 'termsText', 'privacyPolicyText', 'paymentTermsText', 'faqsText', 'aboutUsText', 'bkashNumber', 'bkashAccountType', 'nagadNumber', 'bankName', 'bankBranch', 'bankAccountTitle', 'bankAccountNumber', 'bankRoutingNumber', 'paymentInstructions', 'updatedAt']);
+      allow update: if isSuperAdmin() && isValidId(settingId) && isValidPlatformSettings(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['maintenanceMode', 'maintenanceMessage', 'defaultGracePeriodDays', 'defaultTrialDays', 'brandTitle', 'supportPhone', 'supportEmail', 'referralDescription', 'termsText', 'privacyPolicyText', 'paymentTermsText', 'faqsText', 'aboutUsText', 'bkashNumber', 'bkashAccountType', 'nagadNumber', 'bankName', 'bankBranch', 'bankAccountTitle', 'bankAccountNumber', 'bankRoutingNumber', 'paymentInstructions', 'updatedAt']);
+    }
+
+    match /subscription_packages/{packageId} {
+      allow get: if isSignedIn() && isValidId(packageId);
+      allow list: if isSignedIn();
+      allow create: if isSuperAdmin() && isValidId(packageId) && isValidSubscriptionPackage(incoming()) &&
+                       incoming().keys().hasAll(['name', 'billingCycle', 'priceBdt', 'durationDays', 'maxMembers', 'description', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'billingCycle', 'priceBdt', 'durationDays', 'maxMembers', 'description', 'active', 'createdAt', 'updatedAt']);
+      allow update: if isSuperAdmin() && isValidId(packageId) && isValidSubscriptionPackage(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'billingCycle', 'priceBdt', 'durationDays', 'maxMembers', 'description', 'active', 'updatedAt']);
+      allow delete: if isSuperAdmin() && isValidId(packageId);
+    }
+
+    match /global_announcements/{announcementId} {
+      allow get: if isSignedIn() && isValidId(announcementId);
+      allow list: if isSignedIn();
+      allow create: if isSuperAdmin() && isValidId(announcementId) && isValidGlobalAnnouncement(incoming()) &&
+                       incoming().keys().hasAll(['title', 'message', 'priority', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'message', 'priority', 'active', 'createdAt', 'updatedAt']);
+      allow update: if isSuperAdmin() && isValidId(announcementId) && isValidGlobalAnnouncement(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'priority', 'active', 'updatedAt']);
+      allow delete: if isSuperAdmin() && isValidId(announcementId);
+    }
+
+    match /global_ads/{adId} {
+      allow get: if isSignedIn() && isValidId(adId);
+      allow list: if isSignedIn();
+      allow create: if isSuperAdmin() && isValidId(adId) && isValidGlobalAd(incoming()) &&
+                       incoming().keys().hasAll(['title', 'subtitle', 'sponsorName', 'ctaLabel', 'targetPhoneOrUrl', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'subtitle', 'sponsorName', 'ctaLabel', 'targetPhoneOrUrl', 'imageData', 'active', 'createdAt', 'updatedAt']);
+      allow update: if isSuperAdmin() && isValidId(adId) && isValidGlobalAd(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subtitle', 'sponsorName', 'ctaLabel', 'targetPhoneOrUrl', 'imageData', 'active', 'updatedAt']);
+      allow delete: if isSuperAdmin() && isValidId(adId);
+    }
+
+    match /admin_logs/{logId} {
+      allow get: if isSuperAdmin() && isValidId(logId);
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin() && isValidId(logId) && isValidAdminLog(incoming()) &&
+                       incoming().keys().hasAll(['actorUid', 'actorEmail', 'action', 'details', 'createdAt']) &&
+                       incoming().keys().hasOnly(['actorUid', 'actorEmail', 'action', 'targetCommitteeId', 'details', 'createdAt']);
+    }
+
+    match /user_profiles/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isSignedIn() && isValidId(uid) && request.auth.uid == uid &&
+                       incoming().uid == request.auth.uid &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'email', 'displayName', 'phone', 'photoUrl', 'lastCommitteeId', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() && isValidId(uid) && request.auth.uid == uid &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'phone', 'photoUrl', 'lastCommitteeId', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+    }
+
+    match /role_assignments/{emailKey} {
+      allow get: if isValidEmailKey(emailKey) && (
+        isSuperAdmin() ||
+        (isEmailVerified() && userEmailLower() == emailKey) ||
+        (resource != null && isCommitteeAdmin(existing().committeeId))
+      );
+      allow list: if isSuperAdmin() ||
+                     (isEmailVerified() && resource.data.email == userEmailLower()) ||
+                     (isSignedIn() && isCommitteeAdmin(resource.data.committeeId));
+      allow create: if isValidEmailKey(emailKey) && isValidRoleAssignment(incoming()) &&
+                       incoming().email == emailKey &&
+                       incoming().keys().hasAll(['email', 'role', 'committeeId', 'committeeName', 'fullName', 'canViewPoorContacts', 'assignedByUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['email', 'role', 'inviteRole', 'committeeId', 'committeeName', 'memberId', 'fullName', 'canViewPoorContacts', 'assignedByUid', 'createdAt', 'updatedAt']) &&
+                       (
+                         isSuperAdmin() ||
+                         (isCommitteeAdmin(incoming().committeeId) && incoming().role == 'MEMBER' && incoming().assignedByUid == request.auth.uid)
+                       );
+      allow update: if isValidEmailKey(emailKey) && isValidRoleAssignment(incoming()) &&
+                       incoming().email == existing().email &&
+                       incoming().committeeId == existing().committeeId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         isSuperAdmin() ||
+                         (isCommitteeAdmin(existing().committeeId) && incoming().role == 'MEMBER' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['inviteRole', 'committeeName', 'memberId', 'fullName', 'canViewPoorContacts', 'updatedAt']))
+                       );
+      allow delete: if isValidEmailKey(emailKey) && (
+        isSuperAdmin() ||
+        (isEmailVerified() && userEmailLower() == emailKey) ||
+        (resource != null && isCommitteeAdmin(existing().committeeId) && existing().role == 'MEMBER')
+      );
+    }
+
+    match /committees/{committeeId} {
+      allow get: if isValidId(committeeId) && isCommitteeMember(committeeId);
+      allow list: if isSuperAdmin() ||
+                     (isSignedIn() && resource.data.ownerUid == request.auth.uid) ||
+                     (isEmailVerified() && resource.data.adminEmail == userEmailLower());
+      allow create: if isSignedIn() && isValidId(committeeId) && isValidCommittee(incoming()) &&
+                       incoming().keys().hasAll(['committeeCode', 'name', 'committeeType', 'district', 'upazila', 'unionName', 'fullAddress', 'chairmanName', 'secretaryName', 'mobile', 'email', 'ownerUid', 'adminEmail', 'accountStatus', 'packageName', 'billingCycle', 'subscriptionFeeBdt', 'outstandingSubscriptionBdt', 'subscriptionExpiryMs', 'gracePeriodDays', 'memberCount', 'registeredDateStr', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['committeeCode', 'name', 'committeeType', 'district', 'upazila', 'unionName', 'fullAddress', 'chairmanName', 'secretaryName', 'chairmanPhotoData', 'secretaryPhotoData', 'mobile', 'email', 'ownerUid', 'adminEmail', 'accountStatus', 'packageId', 'packageName', 'billingCycle', 'subscriptionFeeBdt', 'outstandingSubscriptionBdt', 'subscriptionExpiryMs', 'gracePeriodDays', 'memberCount', 'registeredDateStr', 'createdAt', 'updatedAt']) &&
+                       (
+                         isSuperAdmin() ||
+                         (incoming().ownerUid == request.auth.uid && incoming().accountStatus == 'TRIAL' && incoming().billingCycle == 'TRIAL')
+                       );
+      allow update: if isValidId(committeeId) && isValidCommittee(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().committeeCode == existing().committeeCode &&
+                       (
+                         isSuperAdmin() ||
+                         (isCommitteeAdmin(committeeId) && isCommitteeWritable(committeeId) &&
+                          incoming().ownerUid == existing().ownerUid &&
+                          incoming().accountStatus == existing().accountStatus &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'committeeType', 'district', 'upazila', 'unionName', 'fullAddress', 'chairmanName', 'secretaryName', 'chairmanPhotoData', 'secretaryPhotoData', 'mobile', 'email', 'memberCount', 'updatedAt'])) ||
+                         (isCommitteeCollector(committeeId) && isCommitteeWritable(committeeId) &&
+                          incoming().ownerUid == existing().ownerUid &&
+                          incoming().adminEmail == existing().adminEmail &&
+                          incoming().accountStatus == existing().accountStatus &&
+                          incoming().memberCount >= 0 &&
+                          incoming().memberCount <= 1000000 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt'])) ||
+                         (hasRoleAssignmentFor(committeeId) &&
+                          incoming().ownerUid == existing().ownerUid &&
+                          incoming().adminEmail == existing().adminEmail &&
+                          incoming().accountStatus == existing().accountStatus &&
+                          incoming().memberCount <= existing().memberCount &&
+                          incoming().memberCount >= 0 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt']))
+                       );
+      allow delete: if isValidId(committeeId) && (
+        isSuperAdmin() ||
+        (isSignedIn() && resource != null && existing().ownerUid == request.auth.uid) ||
+        (isEmailVerified() && resource != null && existing().adminEmail == userEmailLower())
+      );
+
+      match /members/{memberId} {
+        allow get: if isValidId(committeeId) && isValidId(memberId) && isCommitteeMember(committeeId);
+        allow list: if isValidId(committeeId) && isCommitteeMember(committeeId);
+        allow create: if isValidId(committeeId) && isValidId(memberId) &&
+                         canManageCommitteeOps(committeeId) && isCommitteeWritable(committeeId) &&
+                         isValidMember(incoming(), committeeId) &&
+                         incoming().keys().hasAll(['committeeId', 'memberCode', 'fullName', 'category', 'monthlyContribution', 'joiningDateStr', 'status', 'approvedForSupport', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['committeeId', 'memberCode', 'fullName', 'fatherName', 'category', 'monthlyContribution', 'joiningDateStr', 'status', 'approvedForSupport', 'photoData', 'linkedEmail', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(committeeId) && isValidId(memberId) &&
+                         canManageCommitteeOps(committeeId) && isCommitteeWritable(committeeId) &&
+                         isValidMember(incoming(), committeeId) &&
+                         incoming().committeeId == existing().committeeId &&
+                         incoming().memberCode == existing().memberCode &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'fatherName', 'category', 'monthlyContribution', 'joiningDateStr', 'status', 'approvedForSupport', 'photoData', 'linkedEmail', 'updatedAt']);
+        allow delete: if isValidId(committeeId) && isValidId(memberId) && (
+          (isCommitteeAdmin(committeeId) && isCommitteeWritable(committeeId)) ||
+          isOwnCommitteeMemberDoc(committeeId, memberId)
+        );
+      }
+
+      match /member_contacts/{memberId} {
+        allow get: if isValidId(committeeId) && isValidId(memberId) && (
+          isCommitteeAdmin(committeeId) ||
+          hasAuthorizedPoorContactAccess(committeeId) ||
+          isOwnMemberContactDoc(committeeId, memberId) ||
+          (isCommitteeMember(committeeId) && resource != null && existing().category in ['GENERAL', 'DONOR', 'LIFETIME']) ||
+          (isCommitteeMember(committeeId) && isEmailVerified() && resource != null && existing().email == userEmailLower())
+        );
+        allow list: if isValidId(committeeId) && (
+          isCommitteeAdmin(committeeId) ||
+          hasAuthorizedPoorContactAccess(committeeId) ||
+          (isCommitteeMember(committeeId) && resource.data.category in ['GENERAL', 'DONOR', 'LIFETIME'])
+        );
+        allow create: if isValidId(committeeId) && isValidId(memberId) &&
+                         canManageCommitteeOps(committeeId) && isCommitteeWritable(committeeId) &&
+                         isValidMemberContact(incoming(), committeeId, memberId) &&
+                         incoming().keys().hasAll(['committeeId', 'memberId', 'category', 'mobile', 'whatsapp', 'email', 'address', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['committeeId', 'memberId', 'category', 'mobile', 'whatsapp', 'email', 'address', 'notes', 'updatedAt']);
+        allow update: if isValidId(committeeId) && isValidId(memberId) &&
+                         canManageCommitteeOps(committeeId) && isCommitteeWritable(committeeId) &&
+                         isValidMemberContact(incoming(), committeeId, memberId) &&
+                         incoming().committeeId == existing().committeeId &&
+                         incoming().memberId == existing().memberId &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['category', 'mobile', 'whatsapp', 'email', 'address', 'notes', 'updatedAt']);
+        allow delete: if isValidId(committeeId) && isValidId(memberId) && (
+          (isCommitteeAdmin(committeeId) && isCommitteeWritable(committeeId)) ||
+          isOwnMemberContactDoc(committeeId, memberId)
+        );
+      }
+
+      match /transactions/{transactionId} {
+        allow get: if isValidId(committeeId) && isValidId(transactionId) && isCommitteeMember(committeeId);
+        allow list: if isValidId(committeeId) && isCommitteeMember(committeeId);
+        allow create: if isValidId(committeeId) && isValidId(transactionId) &&
+                         canManageCommitteeOps(committeeId) && isCommitteeWritable(committeeId) &&
+                         isValidTransaction(incoming(), committeeId) &&
+                         incoming().recordedByUid == request.auth.uid &&
+                         incoming().keys().hasAll(['committeeId', 'type', 'category', 'title', 'amountBdt', 'paymentChannel', 'transactionDateStr', 'monthKey', 'donorOrPayeeName', 'receiptNumber', 'recordedByName', 'recordedByUid', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['committeeId', 'type', 'category', 'title', 'amountBdt', 'paymentChannel', 'transactionDateStr', 'monthKey', 'donorOrPayeeName', 'receiptNumber', 'recordedByName', 'recordedByUid', 'notes', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(committeeId) && isValidId(transactionId) &&
+                         isCommitteeAdmin(committeeId) && isCommitteeWritable(committeeId) &&
+                         isValidTransaction(incoming(), committeeId) &&
+                         incoming().committeeId == existing().committeeId &&
+                         incoming().recordedByUid == existing().recordedByUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['type', 'category', 'title', 'amountBdt', 'paymentChannel', 'transactionDateStr', 'monthKey', 'donorOrPayeeName', 'receiptNumber', 'notes', 'updatedAt']);
+        allow delete: if isValidId(committeeId) && isValidId(transactionId) && isCommitteeAdmin(committeeId) && isCommitteeWritable(committeeId);
+      }
+
+      match /contributions/{contributionId} {
+        allow get: if isValidId(committeeId) && isValidId(contributionId) && (
+          isCommitteeAdmin(committeeId) ||
+          isCommitteeCollector(committeeId) ||
+          (hasRoleAssignmentFor(committeeId) && isEmailVerified() && resource != null && (
+            (('memberEmail' in existing()) && existing().memberEmail == userEmailLower()) ||
+            (('memberId' in roleAssignment()) && existing().memberId == roleAssignment().memberId)
+          ))
+        );
+        allow list: if isValidId(committeeId) && (
+          isCommitteeAdmin(committeeId) ||
+          isCommitteeCollector(committeeId) ||
+          (hasRoleAssignmentFor(committeeId) && isEmailVerified() && resource.data.memberEmail == userEmailLower()) ||
+          (hasRoleAssignmentFor(committeeId) && isEmailVerified() && ('memberId' in roleAssignment()) && resource.data.memberId == roleAssignment().memberId)
+        );
+        allow create: if isValidId(committeeId) && isValidId(contributionId) &&
+                         isCommitteeWritable(committeeId) &&
+                         isValidContribution(incoming(), committeeId) &&
+                         incoming().collectorUid == request.auth.uid &&
+                         incoming().keys().hasAll(['committeeId', 'memberId', 'memberCode', 'memberName', 'monthKey', 'monthLabel', 'dueAmountBdt', 'paidAmountBdt', 'status', 'receiptNumber', 'paymentDateStr', 'paymentMethod', 'collectorName', 'collectorUid', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['committeeId', 'memberId', 'memberCode', 'memberName', 'monthKey', 'monthLabel', 'dueAmountBdt', 'paidAmountBdt', 'status', 'receiptNumber', 'paymentDateStr', 'paymentMethod', 'collectorName', 'collectorUid', 'memberEmail', 'createdAt', 'updatedAt']) &&
+                         (
+                           isCommitteeAdmin(committeeId) ||
+                           (isCommitteeCollector(committeeId) && incoming().paidAmountBdt == 0 && incoming().status == 'UNPAID')
+                         );
+        allow update: if isValidId(committeeId) && isValidId(contributionId) &&
+                         isCommitteeWritable(committeeId) &&
+                         isValidContribution(incoming(), committeeId) &&
+                         incoming().committeeId == existing().committeeId &&
+                         incoming().memberId == existing().memberId &&
+                         incoming().monthKey == existing().monthKey &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['memberName', 'dueAmountBdt', 'paidAmountBdt', 'status', 'receiptNumber', 'paymentDateStr', 'paymentMethod', 'collectorName', 'collectorUid', 'memberEmail', 'updatedAt']) &&
+                         (
+                           isCommitteeAdmin(committeeId) ||
+                           (isCommitteeCollector(committeeId) && existing().paidAmountBdt == 0 && incoming().paidAmountBdt == 0 && incoming().status == 'UNPAID')
+                         );
+        allow delete: if isValidId(committeeId) && isValidId(contributionId) && isCommitteeAdmin(committeeId) && isCommitteeWritable(committeeId);
+      }
+
+      match /notices/{noticeId} {
+        allow get: if isValidId(committeeId) && isValidId(noticeId) && isCommitteeMember(committeeId);
+        allow list: if isValidId(committeeId) && isCommitteeMember(committeeId);
+        allow create: if isValidId(committeeId) && isValidId(noticeId) &&
+                         canManageCommitteeOps(committeeId) && isCommitteeWritable(committeeId) &&
+                         isValidNotice(incoming(), committeeId) &&
+                         incoming().authorUid == request.auth.uid &&
+                         incoming().keys().hasAll(['committeeId', 'title', 'body', 'noticeType', 'publishDateStr', 'pinned', 'authorName', 'authorUid', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['committeeId', 'title', 'body', 'noticeType', 'publishDateStr', 'pinned', 'authorName', 'authorUid', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(committeeId) && isValidId(noticeId) &&
+                         isCommitteeAdmin(committeeId) && isCommitteeWritable(committeeId) &&
+                         isValidNotice(incoming(), committeeId) &&
+                         incoming().committeeId == existing().committeeId &&
+                         incoming().authorUid == existing().authorUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'noticeType', 'publishDateStr', 'pinned', 'updatedAt']);
+        allow delete: if isValidId(committeeId) && isValidId(noticeId) && isCommitteeAdmin(committeeId) && isCommitteeWritable(committeeId);
+      }
+
+      match /committee_officials/{officialId} {
+        allow get: if isValidId(committeeId) && isValidId(officialId) && isCommitteeMember(committeeId);
+        allow list: if isValidId(committeeId) && isCommitteeMember(committeeId);
+        allow create: if isValidId(committeeId) && isValidId(officialId) &&
+                         canManageCommitteeOps(committeeId) && isCommitteeWritable(committeeId) &&
+                         isValidCommitteeOfficial(incoming(), committeeId) &&
+                         incoming().keys().hasAll(['committeeId', 'fullName', 'designation', 'mobile', 'displayOrder', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['committeeId', 'fullName', 'designation', 'mobile', 'linkedMemberId', 'displayOrder', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(committeeId) && isValidId(officialId) &&
+                         canManageCommitteeOps(committeeId) && isCommitteeWritable(committeeId) &&
+                         isValidCommitteeOfficial(incoming(), committeeId) &&
+                         incoming().committeeId == existing().committeeId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'designation', 'mobile', 'linkedMemberId', 'displayOrder', 'updatedAt']);
+        allow delete: if isValidId(committeeId) && isValidId(officialId) && canManageCommitteeOps(committeeId) && isCommitteeWritable(committeeId);
+      }
+
+      match /collection_submissions/{submissionId} {
+        allow get: if isValidId(committeeId) && isValidId(submissionId) && canManageCommitteeOps(committeeId);
+        allow list: if isValidId(committeeId) && canManageCommitteeOps(committeeId);
+        allow create: if isValidId(committeeId) && isValidId(submissionId) &&
+                         canManageCommitteeOps(committeeId) && isCommitteeWritable(committeeId) &&
+                         isValidCollectionSubmission(incoming(), committeeId) &&
+                         incoming().collectorUid == request.auth.uid &&
+                         incoming().approvalStatus == 'PENDING' &&
+                         incoming().keys().hasAll(['committeeId', 'memberId', 'memberCode', 'memberName', 'encodedMonthAmounts', 'monthDetailsSummary', 'monthCount', 'totalAmountBdt', 'paymentMethod', 'collectionDateStr', 'collectorName', 'collectorEmail', 'collectorUid', 'approvalStatus', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['committeeId', 'memberId', 'memberCode', 'memberName', 'memberEmail', 'encodedMonthAmounts', 'monthDetailsSummary', 'monthCount', 'totalAmountBdt', 'paymentMethod', 'collectionDateStr', 'collectorName', 'collectorEmail', 'collectorUid', 'notes', 'approvalStatus', 'reviewedByName', 'reviewedByUid', 'receiptNumber', 'rejectionReason', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(committeeId) && isValidId(submissionId) &&
+                         isCommitteeAdmin(committeeId) && isCommitteeWritable(committeeId) &&
+                         existing().approvalStatus == 'PENDING' &&
+                         isValidCollectionSubmission(incoming(), committeeId) &&
+                         incoming().committeeId == existing().committeeId &&
+                         incoming().memberId == existing().memberId &&
+                         incoming().encodedMonthAmounts == existing().encodedMonthAmounts &&
+                         incoming().totalAmountBdt == existing().totalAmountBdt &&
+                         incoming().collectorUid == existing().collectorUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().approvalStatus in ['APPROVED', 'REJECTED'] &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['approvalStatus', 'reviewedByName', 'reviewedByUid', 'receiptNumber', 'rejectionReason', 'updatedAt']);
+        allow delete: if isValidId(committeeId) && isValidId(submissionId) && isCommitteeWritable(committeeId) && (
+          isCommitteeAdmin(committeeId) ||
+          (isCommitteeCollector(committeeId) && resource != null && existing().collectorUid == request.auth.uid && existing().approvalStatus == 'PENDING')
+        );
+      }
+    }
+
+    match /subscription_payments/{paymentId} {
+      allow get: if isValidId(paymentId) && (isSuperAdmin() || (isSignedIn() && isCommitteeAdmin(existing().committeeId)));
+      allow list: if isSuperAdmin() || (isSignedIn() && isCommitteeAdmin(resource.data.committeeId));
+      allow create: if isSuperAdmin() && isValidId(paymentId) && isValidSubscriptionPayment(incoming()) &&
+                       incoming().keys().hasAll(['committeeId', 'committeeName', 'packageId', 'packageName', 'billingCycle', 'amountBdt', 'paymentReference', 'paymentMethod', 'paymentDateStr', 'expiryDateStr', 'recordedByUid', 'createdAt']) &&
+                       incoming().keys().hasOnly(['committeeId', 'committeeName', 'packageId', 'packageName', 'billingCycle', 'amountBdt', 'paymentReference', 'paymentMethod', 'paymentDateStr', 'expiryDateStr', 'notes', 'recordedByUid', 'createdAt']);
+      allow delete: if isSuperAdmin() && isValidId(paymentId);
+    }
+
+    match /subscription_requests/{requestId} {
+      allow get: if isValidId(requestId) && (isSuperAdmin() || (isSignedIn() && isCommitteeMember(existing().committeeId)));
+      allow list: if isSuperAdmin() || (isSignedIn() && isCommitteeMember(resource.data.committeeId));
+      allow create: if isSignedIn() && isValidId(requestId) &&
+                       isCommitteeMember(incoming().committeeId) &&
+                       isValidSubscriptionRequest(incoming()) &&
+                       incoming().submittedByUid == request.auth.uid &&
+                       incoming().approvalStatus == 'PENDING' &&
+                       incoming().keys().hasAll(['committeeId', 'committeeCode', 'committeeName', 'packageId', 'packageName', 'billingCycle', 'amountBdt', 'paymentMethod', 'senderAccountOrMobile', 'transactionRef', 'recipientAccountSummary', 'submittedByUid', 'submittedByEmail', 'submittedByName', 'approvalStatus', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['committeeId', 'committeeCode', 'committeeName', 'packageId', 'packageName', 'billingCycle', 'amountBdt', 'paymentMethod', 'senderAccountOrMobile', 'transactionRef', 'recipientAccountSummary', 'notes', 'submittedByUid', 'submittedByEmail', 'submittedByName', 'approvalStatus', 'rejectionReason', 'createdAt', 'updatedAt']);
+      allow update: if isSuperAdmin() && isValidId(requestId) &&
+                       isValidSubscriptionRequest(incoming()) &&
+                       incoming().committeeId == existing().committeeId &&
+                       incoming().submittedByUid == existing().submittedByUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['approvalStatus', 'rejectionReason', 'updatedAt']);
+      allow delete: if isSuperAdmin() && isValidId(requestId);
+    }
+  }
+}
